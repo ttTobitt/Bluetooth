@@ -15,7 +15,7 @@
 
 //Stand 09.01.2025:
 //Code für Drehencoder fertig für test, keine zeit mehr für test heute, nächste woche gehts weiter.
-
+//Lautstärke anzeigen (ende von loop) funktioniert auch noch nicht
 
 
 
