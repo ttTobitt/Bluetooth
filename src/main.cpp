@@ -7,9 +7,8 @@
 #include <Adafruit_GFX.h>
 #include <TJpg_Decoder.h>
 
-// Stand 09.01.2025:
-// Code für Drehencoder fertig für test, keine zeit mehr für test heute, nächste woche gehts weiter.
-// Lautstärke anzeigen (ende von loop) funktioniert auch noch nicht
+// Stand 16.01.2025:
+// Drehencoder geht GARNICHT
 
 BluetoothA2DPSink a2dp_sink;
 
@@ -39,6 +38,8 @@ volatile bool musicpaused = false;
 volatile int8_t encDelta = 0; // Schritte seit letztem Loop
 volatile uint8_t lastState = 0;
 volatile unsigned long lastStepTime = 0; // Zeitstempel für Entprellen für encoder
+static int encAccum = 0;
+static const int EDGES_PER_DETENT = 2; // Flanken pro Raster
 
 volatile int volume = 50; // Startlautstärke
 const int VOLUME_MIN = 0;
@@ -244,16 +245,15 @@ void loop()
 
     static long lastPos = 0;
 
-    if (steps != 0) {
-    volume += steps;
-    if (volume > 100) volume = 100;
-    if (volume < 0)   volume = 0;
-    a2dp_sink.set_volume(volume); // Lautstärke Bluetooth
-    display.setCursor(112, 16);
-    display.println(volume);
-    display.display();
-}
-    
+    if (steps != 0)
+    {
+        volume += steps;
+        a2dp_sink.set_volume(volume); // Lautstärke Bluetooth
+        display.setCursor(112, 16);
+        display.println(volume);
+        display.display();
+    }
+
     PowerMutebutton();
     Pausebutton();
     Forwardbutton();
@@ -511,22 +511,45 @@ void VolumeDownbutton()
 }*/
 void encoderISR()
 {
-    unsigned long now = micros();
-    if (now - lastStepTime < DEBOUNCE_ENC)
-        return;
 
-    int clk = digitalRead(ENC_CLK);
-    int dt = digitalRead(ENC_DT);
+    int d = encDelta; // Änderungen seit letztem Loop holen
+    encDelta = 0;
+    encAccum += d;
 
-    if (dt != clk)
-        volume += VOL_STEP; // Richtung vorwärts
-    else
-        volume -= VOL_STEP; // Richtung rückwärts
+    int deltaVol = 0;
 
-    if (volume > VOLUME_MAX)
-        volume = VOLUME_MAX;
-    if (volume < VOLUME_MIN)
-        volume = VOLUME_MIN;
 
-    lastStepTime = now;
+    // genug Flanken für eine „saubere“ Rastung?
+    if (encAccum >= EDGES_PER_DETENT)
+    {
+        encAccum -= EDGES_PER_DETENT;
+        deltaVol = +VOL_STEP;
+    }
+    else if (encAccum <= -EDGES_PER_DETENT)
+    {
+        encAccum += EDGES_PER_DETENT;
+        deltaVol = -VOL_STEP;
+    }
+
+    Serial.println(deltaVol);
+
+    /*
+      // Encoder-Klick → Mute/Unmute
+      if (fallingEdge(ENC_SW)) {
+        if (!muted) {
+          if (currentVolume > 0) {
+            lastNonZeroVol = currentVolume;
+          }
+          if (setVolumePercent(0)) {
+            muted = true;
+            volumeShownUntilMs = millis() + VOL_OVERLAY_MS;
+          }
+        } else {
+          int v = (lastNonZeroVol > 0) ? lastNonZeroVol : 50;
+          if (setVolumePercent(v)) {
+            muted = false;
+            volumeShownUntilMs = millis() + VOL_OVERLAY_MS;
+          }
+        }
+      }*/
 }
