@@ -38,13 +38,12 @@ volatile bool musicpaused = false;
 volatile int8_t encDelta = 0; // Schritte seit letztem Loop
 volatile uint8_t lastState = 0;
 volatile unsigned long lastStepTime = 0; // Zeitstempel für Entprellen für encoder
-static int encAccum = 0;
-static const int EDGES_PER_DETENT = 2; // Flanken pro Raster
 
 volatile int volume = 50; // Startlautstärke
 const int VOLUME_MIN = 0;
 const int VOLUME_MAX = 99;
-const int VOL_STEP = 5; // Änderung pro Schritt
+const int VOL_STEP = 1; // Änderung pro Schritt
+volatile int encSteps = 0;
 
 String currentTitle = "";
 String currentArtist = "";
@@ -238,21 +237,27 @@ void loop()
 
     display.clearDisplay();
 
+    static int edgeAccum = 0;
+
     noInterrupts();
-    int8_t steps = encDelta;
-    encDelta = 0;
+    int steps = encSteps;
+    encSteps = 0;
     interrupts();
 
-    static long lastPos = 0;
+    edgeAccum += steps;
 
-    if (steps != 0)
+    if (edgeAccum >= 4)
     {
-        volume += steps;
-        a2dp_sink.set_volume(volume); // Lautstärke Bluetooth
-        display.setCursor(112, 16);
-        display.println(volume);
-        display.display();
+        edgeAccum -= 4;
+        volume += VOL_STEP;
     }
+    else if (edgeAccum <= -4)
+    {
+        edgeAccum += 4;
+        volume -= VOL_STEP;
+    }
+
+    volume = constrain(volume, 0, 99);
 
     PowerMutebutton();
     Pausebutton();
@@ -509,29 +514,19 @@ void VolumeDownbutton()
     }
     laststate = currentstate;
 }*/
-void encoderISR()
+void IRAM_ATTR encoderISR()
 {
+    uint8_t state = (digitalRead(ENC_CLK) << 1) | digitalRead(ENC_DT);
+    uint8_t combined = (lastState << 2) | state;
 
-    int d = encDelta; // Änderungen seit letztem Loop holen
-    encDelta = 0;
-    encAccum += d;
+    if (combined == 0b0001 || combined == 0b0111 ||
+        combined == 0b1110 || combined == 0b1000)
+        encSteps++;
+    else if (combined == 0b0010 || combined == 0b0100 ||
+             combined == 0b1101 || combined == 0b1011)
+        encSteps--;
 
-    int deltaVol = 0;
-
-
-    // genug Flanken für eine „saubere“ Rastung?
-    if (encAccum >= EDGES_PER_DETENT)
-    {
-        encAccum -= EDGES_PER_DETENT;
-        deltaVol = +VOL_STEP;
-    }
-    else if (encAccum <= -EDGES_PER_DETENT)
-    {
-        encAccum += EDGES_PER_DETENT;
-        deltaVol = -VOL_STEP;
-    }
-
-    Serial.println(deltaVol);
+    lastState = state;
 
     /*
       // Encoder-Klick → Mute/Unmute
