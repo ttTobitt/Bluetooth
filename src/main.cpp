@@ -7,8 +7,6 @@
 #include <Adafruit_GFX.h>
 #include <TJpg_Decoder.h>
 
-// Stand 16.01.2025:
-// Drehencoder geht GARNICHT
 
 BluetoothA2DPSink a2dp_sink;
 
@@ -43,7 +41,9 @@ volatile int volume = 50; // Startlautstärke
 const int VOLUME_MIN = 0;
 const int VOLUME_MAX = 99;
 const int VOL_STEP = 1; // Änderung pro Schritt
-volatile int encSteps = 0;
+volatile int volumeSteps = 0;
+volatile int lastvolume = 0;
+volatile bool muted = 0;
 
 String currentTitle = "";
 String currentArtist = "";
@@ -99,13 +99,12 @@ void avrc_rn_track_change_callback(uint8_t *id)
     Serial.printf("\tFlag value: %d\n", track_change_flag);
 }
 
-void PowerMutebutton();
+void Powerbutton();
 void Pausebutton();
 void Forwardbutton();
 void Backwardbutton();
 void encoderISR();
-// void VolumeUpbutton();
-// void VolumeDownbutton();
+void encoderSWISR();
 
 String utf8ToAscii(const char *utf8Str) // Ü Ä usw austauschen
 {
@@ -204,12 +203,15 @@ void setup()
         encoderISR,
         CHANGE);
 
+    attachInterrupt(digitalPinToInterrupt(SW),encoderSWISR,FALLING);
+
     delay(1000);
     // eigentlich alle PULLDOWN bzw UP können entfernt werden weil david hat eh gmacht
     pinMode(POWER_T, INPUT);
     pinMode(SKIP_FWD, INPUT);
     pinMode(SKIP_BWD, INPUT);
     pinMode(PAUSE, INPUT);
+    pinMode(SW,INPUT_PULLUP);
 }
 
 void loop()
@@ -240,8 +242,8 @@ void loop()
     static int edgeAccum = 0;
 
     noInterrupts();
-    int steps = encSteps;
-    encSteps = 0;
+    int steps = volumeSteps;
+    volumeSteps = 0;
     interrupts();
 
     edgeAccum += steps;
@@ -259,12 +261,10 @@ void loop()
 
     volume = constrain(volume, 0, 99);
 
-    PowerMutebutton();
+    Powerbutton();
     Pausebutton();
     Forwardbutton();
     Backwardbutton();
-    // VolumeDownbutton();
-    // VolumeUpbutton();
 
     int16_t xTitle, yTitle;
     int16_t xArtist, yArtist;
@@ -374,7 +374,7 @@ void loop()
     delay(30);
 }
 
-void PowerMutebutton()
+void Powerbutton()
 {
     static unsigned long starttime = 0;
     static bool laststate = HIGH;
@@ -478,42 +478,6 @@ void Backwardbutton()
     }
     laststate = currentstate;
 }
-/*void VolumeUpbutton()
-{
-    static unsigned long starttime = 0;
-    static bool laststate = HIGH;
-
-    bool currentstate = digitalRead(VOLUP);
-
-    if (currentstate == LOW && laststate == HIGH)
-    {
-        if ((millis() - starttime > DebounceT) && volume <= 100)
-        {
-            a2dp_sink.volume_up();
-            volume++;
-            starttime = millis();
-        }
-    }
-    laststate = currentstate;
-}
-void VolumeDownbutton()
-{
-    static unsigned long starttime = 0;
-    static bool laststate = HIGH;
-
-    bool currentstate = digitalRead(VOLDOWN);
-
-    if (currentstate == LOW && laststate == HIGH)
-    {
-        if ((millis() - starttime > DebounceT) && volume >= 0)
-        {
-            a2dp_sink.volume_down();
-            volume--;
-            starttime = millis();
-        }
-    }
-    laststate = currentstate;
-}*/
 void IRAM_ATTR encoderISR()
 {
     uint8_t state = (digitalRead(ENC_CLK) << 1) | digitalRead(ENC_DT);
@@ -521,30 +485,41 @@ void IRAM_ATTR encoderISR()
 
     if (combined == 0b0001 || combined == 0b0111 ||
         combined == 0b1110 || combined == 0b1000)
-        encSteps++;
+        volumeSteps++;
     else if (combined == 0b0010 || combined == 0b0100 ||
              combined == 0b1101 || combined == 0b1011)
-        encSteps--;
+        volumeSteps--;
 
     lastState = state;
 
-    /*
-      // Encoder-Klick → Mute/Unmute
-      if (fallingEdge(ENC_SW)) {
-        if (!muted) {
-          if (currentVolume > 0) {
-            lastNonZeroVol = currentVolume;
-          }
-          if (setVolumePercent(0)) {
-            muted = true;
-            volumeShownUntilMs = millis() + VOL_OVERLAY_MS;
-          }
-        } else {
-          int v = (lastNonZeroVol > 0) ? lastNonZeroVol : 50;
-          if (setVolumePercent(v)) {
-            muted = false;
-            volumeShownUntilMs = millis() + VOL_OVERLAY_MS;
-          }
+
+    
+}
+void IRAM_ATTR encoderSWISR()
+{
+    static unsigned long starttime = 0;
+    static bool state = digitalRead(SW);
+    static bool laststate = 1;
+    static bool lastmuted = 0;
+
+    if (laststate == 1 && state == 0)
+    {
+        if (millis() - starttime > DebounceT)
+        {
+        muted = !muted;
+        starttime = millis();
         }
-      }*/
+    }
+
+
+    if (muted == 1 && lastmuted == 0)
+    {
+        lastvolume = volume;
+        volume = 0;
+    }else if (muted == 0 && lastmuted == 1)
+    {
+        volume = lastvolume;
+    }
+
+    lastmuted = muted;    
 }
