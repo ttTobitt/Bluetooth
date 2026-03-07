@@ -41,6 +41,7 @@ volatile int volume = 50; // Startlautstärke
 const int VOLUME_MIN = 0;
 const int VOLUME_MAX = 99;
 const int VOL_STEP = 1; // Änderung pro Schritt
+volatile uint32_t lastInterruptTime = 0;
 volatile int volumeSteps = 0;
 volatile int lastvolume = 0;
 volatile bool muted = 0;
@@ -259,7 +260,9 @@ void loop()
         volume -= VOL_STEP;
     }
 
-    volume = constrain(volume, 0, 99);
+    volume = constrain(volume, 0, 100);
+
+    
 
     Powerbutton();
     Pausebutton();
@@ -368,8 +371,14 @@ void loop()
         scrollIndexAl = 0;
     }
 
-    display.setCursor(112, 16);
+    display.setCursor(108, 24);
+    if(volume < 100){
     display.println(volume);
+    }
+    else
+    {
+        display.println("MAX");
+    }
     display.display();
     delay(30);
 }
@@ -480,8 +489,16 @@ void Backwardbutton()
 }
 void IRAM_ATTR encoderISR()
 {
+    uint32_t now = micros();
+
+    if (now - lastInterruptTime < 600) return;      //entprellen
+    
+    lastInterruptTime = now;
+
     uint8_t state = (digitalRead(ENC_CLK) << 1) | digitalRead(ENC_DT);
     uint8_t combined = (lastState << 2) | state;
+
+    if(muted) return;       //wenn stummgeschalten wurde darf die lautstärke nicht mehr verändert werden können
 
     if (combined == 0b0001 || combined == 0b0111 ||
         combined == 0b1110 || combined == 0b1000)
@@ -498,7 +515,7 @@ void IRAM_ATTR encoderISR()
 void IRAM_ATTR encoderSWISR()
 {
     static unsigned long starttime = 0;
-    static bool state = digitalRead(SW);
+    bool state = digitalRead(SW);
     static bool laststate = 1;
     static bool lastmuted = 0;
 
