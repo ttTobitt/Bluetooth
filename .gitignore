@@ -41,3 +41,5 @@ Thumbs.db
 # ======================
 __pycache__/
 *.pyc
+lib/arduino-audio-tools/
+lib/ESP32-A2DP/
