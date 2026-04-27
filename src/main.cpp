@@ -7,10 +7,7 @@
 #include <Adafruit_GFX.h>
 #include <TJpg_Decoder.h>
 
-
 BluetoothA2DPSink a2dp_sink;
-
-
 
 #define SKIP_FWD 16
 #define SKIP_BWD 33
@@ -27,6 +24,49 @@ BluetoothA2DPSink a2dp_sink;
 #define DEBOUNCE_ENC 2000 // 2 ms für encoder
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 32
+#define Audioamplifier 44
+#define PDN_PIN 27
+
+void audioamplifier_write(uint8_t reg, uint8_t value)
+{
+    Wire.beginTransmission(Audioamplifier);
+    Wire.write(reg);   // Register-Adresse - wo geschrieben werden soll
+    Wire.write(value); // Wert - was geschrieben werden soll
+    Wire.endTransmission();
+}
+
+void audioamplifier_init()
+{
+    // den Audioverstärker aufwecken, damit er nicht in den Standby geht
+    pinMode(PDN_PIN, OUTPUT);
+    digitalWrite(PDN_PIN, LOW);  // PDN auf LOW setzen, um den Verstärker aufzuwecken
+    delay(10);                   // Kurze Verzögerung, um sicherzustellen, dass der Verstärker aufgewacht ist
+    digitalWrite(PDN_PIN, HIGH); // PDN wieder auf HIGH setzen
+    delay(10);
+
+    // Register:
+    audioamplifier_write(0x00, 0x00); // Page 0
+    audioamplifier_write(0x7F, 0x00); // Book 0
+    audioamplifier_write(0x03, 0x00); // HiZ = High Impedance heißt hochohmiger Ausgang heißt Ausgang ist ohne Strom und kein Strom auf den Lautsprechern anfangs
+    delay(5);
+    audioamplifier_write(0x03, 0x03); // Play
+
+    // Lautstärke auf -20 dBFS (0xA0 = ca. 50%)
+    audioamplifier_write(0x4C, 0xA0); // Links
+    audioamplifier_write(0x4D, 0xA0); // Rechts
+}
+
+// Lautstärke: 0x00 = max (0 dBFS), 0xFF = min (~-103 dB)
+void audioamplifier_set_volume(uint8_t vol)
+{
+    audioamplifier_write(0x4C, vol);
+    audioamplifier_write(0x4D, vol);
+}
+
+void audioamplifier_mute(bool mute)
+{
+    audioamplifier_write(0x03, mute ? 0x08 : 0x03);
+}
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1); //(Width,Height, ka und OLED_RESET)
 
@@ -47,6 +87,7 @@ volatile uint32_t lastInterruptTime = 0;
 volatile int volumeSteps = 0;
 volatile int lastvolume = 0;
 volatile bool muted = 0;
+unint8_t volumeforamp = 0x00;
 
 String currentTitle = "";
 String currentArtist = "";
@@ -177,6 +218,16 @@ void setup()
 
     Wire.begin(I2C_SDA, I2C_SCL);
 
+    audioamplifier_init();
+
+    // I²S-Pins definieren
+    i2s_pin_config_t pins = {
+        .bck_io_num = 26,
+        .ws_io_num = 25,
+        .data_out_num = 22,
+        .data_in_num = I2S_PIN_NO_CHANGE};
+    a2dp_sink.set_pin_config(pins);
+
     display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
     display.clearDisplay();
     display.setTextSize(1);
@@ -206,7 +257,7 @@ void setup()
         encoderISR,
         CHANGE);
 
-    attachInterrupt(digitalPinToInterrupt(SW),encoderSWISR,FALLING);
+    attachInterrupt(digitalPinToInterrupt(SW), encoderSWISR, FALLING);
 
     delay(1000);
     // eigentlich alle PULLDOWN bzw UP können entfernt werden weil david hat eh gmacht
@@ -214,7 +265,7 @@ void setup()
     pinMode(SKIP_FWD, INPUT);
     pinMode(SKIP_BWD, INPUT);
     pinMode(PAUSE, INPUT);
-    pinMode(SW,INPUT_PULLUP);
+    pinMode(SW, INPUT_PULLUP);
 }
 
 void loop()
@@ -262,9 +313,10 @@ void loop()
         volume -= VOL_STEP;
     }
 
-    volume = constrain(volume, 0, 100);
+    volume = constrain(volume, 0, 100); // grenzen setzen
 
-    
+    uint8_t amp_vol = map(volume, 0, 100, 0xFF, 0x00); //von dezimal auf hexadezimal fuer den amplifier
+    audioamplifier_set_volume(amp_vol);
 
     Powerbutton();
     Pausebutton();
@@ -374,8 +426,9 @@ void loop()
     }
 
     display.setCursor(108, 24);
-    if(volume < 100){
-    display.println(volume);
+    if (volume < 100)
+    {
+        display.println(volume);
     }
     else
     {
@@ -493,14 +546,16 @@ void IRAM_ATTR encoderISR()
 {
     uint32_t now = micros();
 
-    if (now - lastInterruptTime < 600) return;      //entprellen
-    
+    if (now - lastInterruptTime < 600)
+        return; // entprellen
+
     lastInterruptTime = now;
 
     uint8_t state = (digitalRead(ENC_CLK) << 1) | digitalRead(ENC_DT);
     uint8_t combined = (lastState << 2) | state;
 
-    if(muted) return;       //wenn stummgeschalten wurde darf die lautstärke nicht mehr verändert werden können
+    if (muted)
+        return; // wenn stummgeschalten wurde darf die lautstärke nicht mehr verändert werden können
 
     if (combined == 0b0001 || combined == 0b0111 ||
         combined == 0b1110 || combined == 0b1000)
@@ -510,9 +565,6 @@ void IRAM_ATTR encoderISR()
         volumeSteps--;
 
     lastState = state;
-
-
-    
 }
 void IRAM_ATTR encoderSWISR()
 {
@@ -525,20 +577,21 @@ void IRAM_ATTR encoderSWISR()
     {
         if (millis() - starttime > DebounceT)
         {
-        muted = !muted;
-        starttime = millis();
+            muted = !muted;
+            audioamplifier_mute(muted);
+            starttime = millis();
         }
     }
-
 
     if (muted == 1 && lastmuted == 0)
     {
         lastvolume = volume;
         volume = 0;
-    }else if (muted == 0 && lastmuted == 1)
+    }
+    else if (muted == 0 && lastmuted == 1)
     {
         volume = lastvolume;
     }
 
-    lastmuted = muted;    
+    lastmuted = muted;
 }
