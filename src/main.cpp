@@ -2,8 +2,6 @@
 #include <BluetoothA2DPSink.h>
 #include <AudioTools.h>
 #include <Adafruit_SSD1306.h>
-#include <SPI.h>
-#include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <TJpg_Decoder.h>
 
@@ -87,7 +85,7 @@ volatile uint32_t lastInterruptTime = 0;
 volatile int volumeSteps = 0;
 volatile int lastvolume = 0;
 volatile bool muted = 0;
-unint8_t volumeforamp = 0x00;
+uint8_t volumeforamp = 0x00;
 
 String currentTitle = "";
 String currentArtist = "";
@@ -236,7 +234,6 @@ void setup()
 
     a2dp_sink.set_avrc_rn_playstatus_callback(avrc_rn_playstatus_callback);
     a2dp_sink.set_avrc_rn_play_pos_callback(avrc_rn_play_pos_callback);
-
     a2dp_sink.set_avrc_metadata_callback(avrc_metadata_callback);
 
     a2dp_sink.start("ESP_Speaker");
@@ -293,23 +290,23 @@ void loop()
 
     display.clearDisplay();
 
-    static int edgeAccum = 0;
+    static int stepsSpeicher = 0;
 
     noInterrupts();
     int steps = volumeSteps;
     volumeSteps = 0;
     interrupts();
 
-    edgeAccum += steps;
+    stepsSpeicher += steps;
 
-    if (edgeAccum >= 4)
+    if (stepsSpeicher >= 4)
     {
-        edgeAccum -= 4;
+        stepsSpeicher -= 4;
         volume += VOL_STEP;
     }
-    else if (edgeAccum <= -4)
+    else if (stepsSpeicher <= -4)
     {
-        edgeAccum += 4;
+        stepsSpeicher += 4;
         volume -= VOL_STEP;
     }
 
@@ -551,7 +548,7 @@ void IRAM_ATTR encoderISR()
 
     lastInterruptTime = now;
 
-    uint8_t state = (digitalRead(ENC_CLK) << 1) | digitalRead(ENC_DT);
+    uint8_t state = (digitalRead(ENC_CLK) << 1) | digitalRead(ENC_DT);  // CLK Bit wird um 1 nach links verschoben damit Platz für den Data Bit ist - 01 << 1 = 10 dann Data = 01 zusammen 11
     uint8_t combined = (lastState << 2) | state;
 
     if (muted)
