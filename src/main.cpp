@@ -2,6 +2,8 @@
 #include <BluetoothA2DPSink.h>
 #include <AudioTools.h>
 #include <Adafruit_SSD1306.h>
+#include <SPI.h>
+#include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <TJpg_Decoder.h>
 
@@ -45,7 +47,7 @@ void audioamplifier_init()
     // Register:
     audioamplifier_write(0x00, 0x00); // Page 0
     audioamplifier_write(0x7F, 0x00); // Book 0
-    audioamplifier_write(0x03, 0x00); // HiZ = High Impedance heißt hochohmiger Ausgang heißt Ausgang ist ohne Strom und kein Strom auf den Lautsprechern anfangs
+    audioamplifier_write(0x03, 0x00); // HiZ = High Impedance heißt hochohmiger Ausgang heißt Ausgang ist ohne Strom und kein Strom auf den Lautsprechern anfangs um knackgeräusche zu vermeiden
     delay(5);
     audioamplifier_write(0x03, 0x03); // Play
 
