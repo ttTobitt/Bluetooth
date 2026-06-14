@@ -209,7 +209,7 @@ void avrc_metadata_callback(uint8_t attr_id, const uint8_t *attr_text)
         currentAlbum = text;
 }
 
-void setup()
+void setup() 
 {
     Serial.begin(115200);
 
